@@ -16,6 +16,7 @@ import unicodedata
 import urllib.parse
 import urllib.request
 import uuid
+from streamlit_cookies_controller import CookieController
 
 # --- PAGE SETUP ---
 st.set_page_config(page_title="Spark AI", page_icon="⚡", layout="wide")
@@ -47,19 +48,25 @@ if supa_url and supa_key:
         supabase = None
 
 # --- AUTHENTICATION GATE (Stay Signed In) ---
+from streamlit_cookies_controller import CookieController
+
+cookies = CookieController()
+
+# --- AUTHENTICATION GATE (Stay Signed In via Browser Cookie) ---
 if "user_email" not in st.session_state:
     st.session_state.user_email = None
 
-if not st.session_state.user_email and supabase and "rt" in st.query_params:
+saved_rt = cookies.get("spark_rt")
+
+if not st.session_state.user_email and supabase and saved_rt:
     try:
-        refreshed = supabase.auth.refresh_session(st.query_params["rt"])
+        refreshed = supabase.auth.refresh_session(saved_rt)
         if refreshed and refreshed.user:
             st.session_state.user_email = refreshed.user.email
             if refreshed.session:
-                st.query_params["rt"] = refreshed.session.refresh_token
+                cookies.set("spark_rt", refreshed.session.refresh_token, max_age=30 * 24 * 60 * 60)
     except Exception:
-        st.query_params.clear()
-
+        cookies.remove("spark_rt")
 # --- PROFILE SYNC (LOADS SAVED THEME & AVATARS BEFORE RENDERING UI) ---
 def load_profile_from_supabase():
     if not supabase or not st.session_state.get("user_email") or st.session_state.user_email == "guest@local":
@@ -273,7 +280,8 @@ if not st.session_state.user_email:
                         st.session_state.user_email = res.user.email
                         st.session_state.pop("profile_loaded", None)
                         if res.session:
-                            st.query_params["rt"] = res.session.refresh_token
+                         if res.session:
+    cookies.set("spark_rt", res.session.refresh_token, max_age=30 * 24 * 60 * 60)
                         st.rerun()
                     except Exception as e:
                         st.error(f"Login failed: {e}")
