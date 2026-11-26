@@ -6,3 +6,4 @@ python-pptx
 edge-tts
 duckduckgo-search
 matplotlib
+streamlit-cookies-controller
