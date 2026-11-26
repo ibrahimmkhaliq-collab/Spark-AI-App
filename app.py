@@ -1,4 +1,5 @@
 import streamlit as st
+from streamlit_cookies_controller import CookieController
 from google import genai
 from google.genai import types
 from supabase import create_client
@@ -16,10 +17,10 @@ import unicodedata
 import urllib.parse
 import urllib.request
 import uuid
-from streamlit_cookies_controller import CookieController
 
 # --- PAGE SETUP ---
 st.set_page_config(page_title="Spark AI", page_icon="⚡", layout="wide")
+cookies = CookieController()
 
 # --- API & SUPABASE SETUP ---
 api_key = st.secrets.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")
@@ -47,11 +48,6 @@ if supa_url and supa_key:
     except Exception:
         supabase = None
 
-# --- AUTHENTICATION GATE (Stay Signed In) ---
-from streamlit_cookies_controller import CookieController
-
-cookies = CookieController()
-
 # --- AUTHENTICATION GATE (Stay Signed In via Browser Cookie) ---
 if "user_email" not in st.session_state:
     st.session_state.user_email = None
@@ -66,7 +62,11 @@ if not st.session_state.user_email and supabase and saved_rt:
             if refreshed.session:
                 cookies.set("spark_rt", refreshed.session.refresh_token, max_age=30 * 24 * 60 * 60)
     except Exception:
-        cookies.remove("spark_rt")
+        try:
+            cookies.remove("spark_rt")
+        except Exception:
+            pass
+
 # --- PROFILE SYNC (LOADS SAVED THEME & AVATARS BEFORE RENDERING UI) ---
 def load_profile_from_supabase():
     if not supabase or not st.session_state.get("user_email") or st.session_state.user_email == "guest@local":
@@ -280,8 +280,7 @@ if not st.session_state.user_email:
                         st.session_state.user_email = res.user.email
                         st.session_state.pop("profile_loaded", None)
                         if res.session:
-                         if res.session:
-    cookies.set("spark_rt", res.session.refresh_token, max_age=30 * 24 * 60 * 60)
+                            cookies.set("spark_rt", res.session.refresh_token, max_age=30 * 24 * 60 * 60)
                         st.rerun()
                     except Exception as e:
                         st.error(f"Login failed: {e}")
@@ -299,7 +298,7 @@ if not st.session_state.user_email:
                             st.session_state.user_email = res.user.email
                             st.session_state.pop("profile_loaded", None)
                             if res.session:
-                                st.query_params["rt"] = res.session.refresh_token
+                                cookies.set("spark_rt", res.session.refresh_token, max_age=30 * 24 * 60 * 60)
                             st.success("Account created! Loading Spark AI...")
                             st.rerun()
                     except Exception as e:
@@ -715,7 +714,11 @@ with st.sidebar:
         st.session_state.pop("profile_loaded", None)
         st.session_state.user_avatar = "💎"
         st.session_state.bot_avatar = "⚡"
-        st.query_params.clear()
+        try:
+            if cookies.get("spark_rt"):
+                cookies.remove("spark_rt")
+        except Exception:
+            pass
         st.rerun()
 
     st.divider()
@@ -808,7 +811,7 @@ with st.sidebar:
             st.session_state.current_thread_id = next(iter(st.session_state.threads))
             st.rerun()
 
-        st.divider()
+    st.divider()
     selected_mood = st.selectbox("Spark's Focus Mode:", list(PERSONALITIES.keys()))
     action_mode = st.radio(
         "Action Mode:",
@@ -826,6 +829,7 @@ with st.sidebar:
     selected_voice_label = st.selectbox("🗣️ Voice & Vibe:", list(SPARK_VOICES[selected_gender].keys()))
     voice_gender = SPARK_VOICES[selected_gender][selected_voice_label]
     auto_read = st.toggle("🔊 Auto-Read Spark's Replies", value=False)
+
 # --- LIVE FRIEND CHAT MODE (WHATSAPP-STYLE GROUPS) ---
 if action_mode == "👥 Live Friend Chat":
     st.title("👥 Spark Friend Groups")
@@ -998,6 +1002,7 @@ if action_mode == "👥 Live Friend Chat":
             }).execute()
         st.rerun()
     st.stop()
+
 # --- MAIN HEADER ---
 st.title(f"⚡ {active_thread['title']}")
 st.caption(f"Current Mode: **{selected_mood}** | **{action_mode}**")
